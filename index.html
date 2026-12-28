@@ -188,19 +188,41 @@ function mensagemFornecedora(ids) {
     var ps = porRegra[g.regra];
     if (!ps) return;
     partes.push("");
-    partes.push((ps.length === 1 ? "O pedido abaixo " : "Os pedidos abaixo ") + g.pedidoFornecedora);
+    partes.push("*" + (g.situacaoFornecedora || "Problema no envio") + ":*");
     ps.forEach(function (p) { partes.push("• " + p.n + " (" + dataBr(p.data) + ")" + (p.codigo ? " — rastreio " + p.codigo : "")); });
+    partes.push(g.pedidoFornecedora);
   });
   partes.push(""); partes.push("Obrigado!");
   return partes.join("\n");
 }
 
-async function cobrar(ids) {
+// 28/12/2026: antes copiava escondido e já marcava "cobrado" — o Gabriel testou no #11920,
+// não viu mensagem nenhuma e o pedido ficou como cobrado. Agora a mensagem aparece numa
+// janela e o pedido só vira "cobrado" quando a pessoa confirma que mandou.
+function cobrar(ids) {
   if (!ids.length) return;
   var txt = mensagemFornecedora(ids), num = (S.dados.fornecedora.whatsapp || "").replace(/\D/g, "");
-  if (num) window.open("https://wa.me/" + num + "?text=" + encodeURIComponent(txt), "_blank");
-  else { try { await navigator.clipboard.writeText(txt); toast("Mensagem copiada. Cole no chat da fornecedora."); } catch (e) { prompt("Copie a mensagem:", txt); } }
-  await marcar(ids, "cobrado", "Cobrado pelo painel" + (num ? " (WhatsApp)" : ""));
+  var m = el('<div class="modal-bg"><div class="modal"><h2>Mensagem para a fornecedora</h2>' +
+    '<div style="font-size:13px;color:var(--dim)">1. Copie a mensagem e cole no grupo dela.<br>2. Depois de mandar, clique em "Já mandei".</div>' +
+    '<textarea readonly style="min-height:200px">' + esc(txt) + '</textarea>' +
+    '<div class="fim"><button data-x>Fechar</button>' + (num ? '<button data-w>Abrir WhatsApp</button>' : '') +
+    '<button data-c>Copiar mensagem</button><button class="prim" data-ok>Já mandei — marcar como cobrado</button></div></div></div>');
+  var ta = m.querySelector("textarea");
+  m.querySelector("[data-x]").onclick = function () { m.remove(); };
+  m.onclick = function (e) { if (e.target === m) m.remove(); };
+  m.querySelector("[data-c]").onclick = async function () {
+    var b = this;
+    try { await navigator.clipboard.writeText(txt); } catch (e) { ta.focus(); ta.select(); try { document.execCommand("copy"); } catch (e2) {} }
+    b.textContent = "Copiada ✓";
+  };
+  if (num) m.querySelector("[data-w]").onclick = function () { window.open("https://wa.me/" + num + "?text=" + encodeURIComponent(txt), "_blank"); };
+  m.querySelector("[data-ok]").onclick = async function () {
+    this.disabled = true;
+    await marcar(ids, "cobrado", "Mensagem enviada à fornecedora pelo painel");
+    m.remove();
+  };
+  document.body.appendChild(m);
+  ta.focus(); ta.select();
 }
 
 function abrirMarcar(ids) {
